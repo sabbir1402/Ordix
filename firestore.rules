@@ -1,0 +1,522 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ---------------------------------------------------------------
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    // ---------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------------
+    // Phase 3: Reusable Hardened Global Helpers
+    // ---------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'sabjr4561@gmail.com';
+    }
+
+    function hasProfile() {
+      return exists(/databases/$(database)/documents/user_profiles/$(request.auth.uid));
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/user_profiles/$(request.auth.uid)).data;
+    }
+
+    function isActiveMember() {
+      return isVerified() && hasProfile() && myProfile().isActive == true && myProfile().roleKey != 'pending';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isActiveMember() && myProfile().roleKey == 'super_admin');
+    }
+
+    function hasRole(role) {
+      return isActiveMember() && myProfile().roleKey == role;
+    }
+
+    function isSales() {
+      return isAdmin() || hasRole('order_sales');
+    }
+
+    function isAccountant() {
+      return isAdmin() || hasRole('accountant');
+    }
+
+    function canCollectPayment() {
+      return isAdmin() || hasRole('accountant') || hasRole('order_sales');
+    }
+
+    function isOperator() {
+      return hasRole('designer_operator');
+    }
+
+    function isAuditor() {
+      return hasRole('auditor');
+    }
+
+    function canReadBusinessWide() {
+      return isAdmin() || hasRole('order_sales') || hasRole('accountant') || hasRole('auditor');
+    }
+
+    function isSafeUrl(url) {
+      return url is string && url.size() <= 500 && (
+        url == '' ||
+        url.matches('^https://.*') ||
+        url.matches('^http://.*')
+      );
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptMap(data, key) {
+      return !(key in data) || data[key] is map;
+    }
+
+    function isOptList(data, key, maxLen) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    // ---------------------------------------------------------------
+    // Pillar 2: Standalone Validation Blueprints (No existing/diff!)
+    // ---------------------------------------------------------------
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'roleKey', 'isActive', 'businessIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'roleKey', 'department', 'isActive', 'businessIds', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.roleKey in ['super_admin', 'order_sales', 'designer_operator', 'accountant', 'auditor', 'pending']
+        && isOptString(data, 'department', 80)
+        && data.isActive is bool
+        && data.businessIds is list && data.businessIds.size() <= 20
+        && (data.businessIds.size() == 0 || data.businessIds[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['email', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'phone', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isOptString(data, 'phone', 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isSafeLogoUrl(url) {
+      return url is string && url.size() <= 120000 && (
+        url == '' ||
+        (url.size() <= 500 && url.matches('^https://.*')) ||
+        (url.size() <= 500 && url.matches('^http://.*')) ||
+        url.matches('^data:image/(png|jpeg|jpg|webp);base64,.*')
+      );
+    }
+
+    function isValidBusiness(data) {
+      return data.keys().hasAll(['name', 'businessType', 'orderPrefix', 'currency', 'currencySymbol', 'workflowStages', 'customFields', 'pricingRules', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'businessType', 'description', 'tagline', 'logoUrl', 'address', 'phone', 'email', 'taxRegNo', 'orderPrefix', 'currency', 'currencySymbol', 'workflowStages', 'terminalStages', 'customFields', 'pricingRules', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.businessType in ['printing_press', 'retail_wholesale', 'pharmacy_medical', 'food_catering', 'custom_services', 'fashion_boutique']
+        && isOptString(data, 'description', 500)
+        && isOptString(data, 'tagline', 160)
+        && (!('logoUrl' in data) || isSafeLogoUrl(data.logoUrl))
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'phone', 60)
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'taxRegNo', 80)
+        && data.orderPrefix is string && data.orderPrefix.size() >= 2 && data.orderPrefix.size() <= 16 && data.orderPrefix.matches('^[A-Z0-9\\-]+$')
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8
+        && data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 8
+        && data.workflowStages is list && data.workflowStages.size() >= 2 && data.workflowStages.size() <= 15 && data.workflowStages[0] is string
+        && isOptList(data, 'terminalStages', 6)
+        && data.customFields is list && data.customFields.size() <= 30
+        && data.pricingRules is map
+        && data.isActive is bool
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRole(data) {
+      return data.keys().hasAll(['roleKey', 'label', 'permissions', 'updatedAt'])
+        && data.keys().hasOnly(['roleKey', 'label', 'description', 'permissions', 'updatedAt'])
+        && data.roleKey in ['super_admin', 'order_sales', 'designer_operator', 'accountant', 'auditor']
+        && data.label is string && data.label.size() >= 2 && data.label.size() <= 80
+        && isOptString(data, 'description', 300)
+        && data.permissions is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogItem(data) {
+      return data.keys().hasAll(['businessId', 'name', 'category', 'unit', 'unitPrice', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['businessId', 'name', 'category', 'unit', 'unitPrice', 'description', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.businessId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 100000000
+        && isOptString(data, 'description', 400)
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['businessId', 'orderCode', 'jobTitle', 'customerName', 'totalAmount', 'paidAmount', 'dueAmount', 'paymentStatus', 'workflowStage', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['businessId', 'businessType', 'orderCode', 'jobTitle', 'customerName', 'customerPhone', 'customerAddress', 'customFields', 'costBreakdown', 'totalAmount', 'paidAmount', 'dueAmount', 'paymentStatus', 'workflowStage', 'proofStatus', 'designFileUrl', 'estimatedDeliveryDate', 'assignedToUid', 'assignedToName', 'notes', 'deleteRequested', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.businessId)
+        && isOptString(data, 'businessType', 40)
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 40
+        && data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 160
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isOptString(data, 'customerPhone', 40)
+        && isOptString(data, 'customerAddress', 300)
+        && isOptMap(data, 'customFields')
+        && isOptMap(data, 'costBreakdown')
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000000
+        && data.dueAmount is number && data.dueAmount >= 0 && data.dueAmount <= 100000000
+        && data.paymentStatus in ['unpaid', 'partial', 'paid']
+        && data.workflowStage is string && data.workflowStage.size() >= 1 && data.workflowStage.size() <= 60
+        && (!('proofStatus' in data) || data.proofStatus in ['pending', 'approved', 'revision_needed', 'not_applicable'])
+        && (!('designFileUrl' in data) || isSafeUrl(data.designFileUrl))
+        && isOptString(data, 'estimatedDeliveryDate', 30)
+        && isOptString(data, 'assignedToUid', 128)
+        && isOptString(data, 'assignedToName', 120)
+        && isOptString(data, 'notes', 1000)
+        && isOptBool(data, 'deleteRequested')
+        && isValidId(data.createdBy)
+        && isOptString(data, 'createdByName', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderLineItem(data, orderId) {
+      return data.keys().hasAll(['orderId', 'name', 'quantity', 'unitPrice', 'subtotal', 'createdAt'])
+        && data.keys().hasOnly(['orderId', 'name', 'quantity', 'unitPrice', 'subtotal', 'createdAt'])
+        && data.orderId == orderId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 10000000
+        && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 100000000
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 1000000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPayment(data, orderId) {
+      return data.keys().hasAll(['orderId', 'businessId', 'amount', 'method', 'receivedByUid', 'receivedByName', 'createdAt'])
+        && data.keys().hasOnly(['orderId', 'orderCode', 'businessId', 'amount', 'method', 'transactionId', 'receivedByUid', 'receivedByName', 'note', 'createdAt'])
+        && data.orderId == orderId
+        && isOptString(data, 'orderCode', 40)
+        && isValidId(data.businessId)
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.method in ['cash', 'bkash', 'nagad', 'bank_transfer']
+        && isOptString(data, 'transactionId', 100)
+        && isValidId(data.receivedByUid)
+        && data.receivedByName is string && data.receivedByName.size() >= 1 && data.receivedByName.size() <= 120
+        && isOptString(data, 'note', 400)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidJobAssignment(data) {
+      return data.keys().hasAll(['businessId', 'orderId', 'orderCode', 'jobTitle', 'assigneeUid', 'assigneeName', 'stage', 'priority', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['businessId', 'orderId', 'orderCode', 'jobTitle', 'assigneeUid', 'assigneeName', 'stage', 'priority', 'dueDate', 'status', 'notes', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.businessId)
+        && isValidId(data.orderId)
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 40
+        && data.jobTitle is string && data.jobTitle.size() >= 1 && data.jobTitle.size() <= 160
+        && data.assigneeUid is string && data.assigneeUid.size() >= 1 && data.assigneeUid.size() <= 128
+        && data.assigneeName is string && data.assigneeName.size() >= 1 && data.assigneeName.size() <= 120
+        && data.stage is string && data.stage.size() >= 1 && data.stage.size() <= 60
+        && data.priority in ['normal', 'high', 'urgent']
+        && isOptString(data, 'dueDate', 30)
+        && data.status in ['open', 'in_progress', 'completed']
+        && isOptString(data, 'notes', 600)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['businessId', 'userId', 'userName', 'entityType', 'entityId', 'action', 'createdAt'])
+        && data.keys().hasOnly(['businessId', 'userId', 'userName', 'entityType', 'entityId', 'entityLabel', 'action', 'oldValues', 'newValues', 'note', 'createdAt'])
+        && isValidId(data.businessId)
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.entityType in ['business', 'order', 'payment', 'job_assignment', 'user_profile', 'role', 'catalog_item']
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && isOptString(data, 'entityLabel', 160)
+        && data.action in ['CREATE', 'UPDATE', 'PAYMENT_ADDED', 'STATUS_CHANGE', 'DELETE_REQUEST']
+        && isOptMap(data, 'oldValues')
+        && isOptMap(data, 'newValues')
+        && isOptString(data, 'note', 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOrderCounter(data) {
+      return data.keys().hasAll(['nextSequence', 'updatedAt'])
+        && data.keys().hasOnly(['nextSequence', 'updatedAt'])
+        && data.nextSequence is number && data.nextSequence >= 1000 && data.nextSequence <= 9999999
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------------
+
+    // 1. User Profiles (RBAC Identity)
+    match /user_profiles/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && incoming().roleKey == 'super_admin' && incoming().isActive == true) ||
+          (!isBootstrappedAdmin() && incoming().roleKey == 'pending' && incoming().isActive == true && incoming().businessIds.size() == 0)
+        );
+
+      allow update: if isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt']))
+        );
+
+      allow delete: if false;
+
+      // Split Private PII Subcollection
+      match /private/{docId} {
+        allow get: if isValidId(uid) && isValidId(docId) && (isOwner(uid) || isAdmin());
+        allow list: if false;
+        allow create, update: if isValidId(uid) && isValidId(docId)
+          && (isOwner(uid) || isAdmin())
+          && isValidUserPrivateInfo(incoming())
+          && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    // 2. Businesses (Config-Driven Profiles)
+    match /businesses/{businessId} {
+      allow get: if isValidId(businessId) && (isAdmin() || isActiveMember());
+      allow list: if isAdmin() || isActiveMember();
+      allow create: if isValidId(businessId)
+        && isAdmin()
+        && isValidBusiness(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(businessId)
+        && isAdmin()
+        && isValidBusiness(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 3. Roles & Permissions
+    match /roles/{roleId} {
+      allow get: if isValidId(roleId) && (isAdmin() || isActiveMember());
+      allow list: if isAdmin() || isActiveMember();
+      allow create, update: if isValidId(roleId)
+        && isAdmin()
+        && isValidRole(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 4. Catalog Items
+    match /items/{itemId} {
+      allow get: if isValidId(itemId) && (isAdmin() || isActiveMember());
+      allow list: if isAdmin() || isActiveMember();
+      allow create: if isValidId(itemId)
+        && isSales()
+        && isValidCatalogItem(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/businesses/$(incoming().businessId));
+      allow update: if isValidId(itemId)
+        && isAdmin()
+        && isValidCatalogItem(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 5. Orders & Printing Press Job Tickets
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        canReadBusinessWide() ||
+        (isOperator() && resource.data.assignedToUid == request.auth.uid)
+      );
+
+      allow list: if canReadBusinessWide() ||
+        (isOperator() && resource.data.assignedToUid == request.auth.uid);
+
+      allow create: if isValidId(orderId)
+        && isSales()
+        && isValidOrder(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().paidAmount == 0
+            && incoming().dueAmount == incoming().totalAmount
+            && incoming().paymentStatus == 'unpaid') ||
+          (canCollectPayment()
+            && incoming().paidAmount > 0
+            && incoming().paidAmount <= incoming().totalAmount
+            && incoming().dueAmount >= (incoming().totalAmount - incoming().paidAmount - 0.01)
+            && incoming().dueAmount <= (incoming().totalAmount - incoming().paidAmount + 0.01)
+            && (
+              (incoming().dueAmount <= 0.01 && incoming().paymentStatus == 'paid') ||
+              (incoming().dueAmount > 0.01 && incoming().paymentStatus == 'partial')
+            ))
+        )
+        && exists(/databases/$(database)/documents/businesses/$(incoming().businessId));
+
+      allow update: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().businessId == existing().businessId
+        && incoming().orderCode == existing().orderCode
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isSales() && incoming().diff(existing()).affectedKeys().hasOnly(['jobTitle', 'customerName', 'customerPhone', 'customerAddress', 'customFields', 'proofStatus', 'designFileUrl', 'estimatedDeliveryDate', 'assignedToUid', 'assignedToName', 'notes', 'deleteRequested', 'updatedAt'])) ||
+          (isOperator() && existing().assignedToUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['workflowStage', 'proofStatus', 'designFileUrl', 'notes', 'updatedAt'])) ||
+          (canCollectPayment() && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'dueAmount', 'paymentStatus', 'updatedAt']) && incoming().paidAmount >= existing().paidAmount)
+        );
+
+      allow delete: if false;
+
+      // Subcollection: Order Line Items
+      match /line_items/{lineItemId} {
+        allow get: if isValidId(orderId) && isValidId(lineItemId) && (
+          canReadBusinessWide() ||
+          (isOperator() && get(/databases/$(database)/documents/orders/$(orderId)).data.assignedToUid == request.auth.uid)
+        );
+        allow list: if canReadBusinessWide();
+        allow create: if isValidId(orderId) && isValidId(lineItemId)
+          && isSales()
+          && isValidOrderLineItem(incoming(), orderId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId));
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Installment Payments (Atomically synced with parent order)
+      match /payments/{paymentId} {
+        allow get: if isValidId(orderId) && isValidId(paymentId) && canReadBusinessWide();
+        allow list: if canReadBusinessWide();
+        allow create: if isValidId(orderId) && isValidId(paymentId)
+          && canCollectPayment()
+          && isValidPayment(incoming(), orderId)
+          && incoming().receivedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId))
+          && (
+            (exists(/databases/$(database)/documents/orders/$(orderId))
+              && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.paidAmount >= get(/databases/$(database)/documents/orders/$(orderId)).data.paidAmount + incoming().amount - 0.01) ||
+            (!exists(/databases/$(database)/documents/orders/$(orderId))
+              && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.paidAmount >= incoming().amount - 0.01
+              && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.paidAmount <= incoming().amount + 0.01)
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // 6. Job Assignments (Employee Task Board)
+    match /job_assignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && (
+        canReadBusinessWide() ||
+        (isOperator() && resource.data.assigneeUid == request.auth.uid)
+      );
+      allow list: if canReadBusinessWide() ||
+        (isOperator() && resource.data.assigneeUid == request.auth.uid);
+      allow create: if isValidId(assignmentId)
+        && isSales()
+        && isValidJobAssignment(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId));
+      allow update: if isValidId(assignmentId)
+        && isValidJobAssignment(incoming())
+        && incoming().businessId == existing().businessId
+        && incoming().orderId == existing().orderId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isSales() && incoming().diff(existing()).affectedKeys().hasOnly(['assigneeUid', 'assigneeName', 'stage', 'priority', 'dueDate', 'status', 'notes', 'updatedAt'])) ||
+          (isOperator() && existing().assigneeUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'status', 'notes', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 7. Immutable Audit Trail (Strictly Append-Only)
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || isAuditor());
+      allow list: if isAdmin() || isAuditor();
+      allow create: if isValidId(logId)
+        && (isAdmin() || (isActiveMember() && !isAuditor()))
+        && isValidAuditLog(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 8. Sequential Order Counter
+    match /meta/{metaId} {
+      allow get: if isValidId(metaId) && (isSales() || isAdmin());
+      allow list: if false;
+      allow create, update: if isValidId(metaId)
+        && (isSales() || isAdmin())
+        && isValidOrderCounter(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

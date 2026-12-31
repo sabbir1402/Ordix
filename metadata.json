@@ -1,0 +1,6 @@
+{
+  "name": "FlexiLedger OMS",
+  "description": "Config-driven multi-business order, payment, due ledger, and immutable audit management platform with a specialized Printing Press module.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

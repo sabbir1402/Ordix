@@ -1,0 +1,252 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and assigned RBAC role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "roleKey": { "type": "string", "enum": ["super_admin", "order_sales", "designer_operator", "accountant", "auditor", "pending"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "isActive": { "type": "boolean" },
+        "businessIds": { "type": "array", "description": "Up to 20 business IDs user can access" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "roleKey", "isActive", "businessIds", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII for a user account.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "updatedAt"]
+    },
+    "Business": {
+      "title": "Business",
+      "description": "Config-driven business profile containing custom order fields JSON schema, workflow stages, and pricing rules.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "businessType": { "type": "string", "enum": ["printing_press", "retail_wholesale", "pharmacy_medical", "food_catering", "custom_services", "fashion_boutique"] },
+        "description": { "type": "string", "maxLength": 500 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "logoUrl": { "type": "string", "maxLength": 120000 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 160 },
+        "taxRegNo": { "type": "string", "maxLength": 80 },
+        "orderPrefix": { "type": "string", "maxLength": 16, "pattern": "^[A-Z0-9\\-]+$" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "currencySymbol": { "type": "string", "maxLength": 8 },
+        "workflowStages": { "type": "array" },
+        "terminalStages": { "type": "array" },
+        "customFields": { "type": "array" },
+        "pricingRules": { "type": "object" },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "businessType", "orderPrefix", "currency", "currencySymbol", "workflowStages", "customFields", "pricingRules", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RolePermission": {
+      "title": "RolePermission",
+      "description": "Granular RBAC permissions configured by Super Admin.",
+      "type": "object",
+      "properties": {
+        "roleKey": { "type": "string", "enum": ["super_admin", "order_sales", "designer_operator", "accountant", "auditor"] },
+        "label": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "permissions": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roleKey", "label", "permissions", "updatedAt"]
+    },
+    "CatalogItem": {
+      "title": "CatalogItem",
+      "description": "Product or service catalog item scoped to a business.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "maxLength": 40 },
+        "unitPrice": { "type": "number" },
+        "description": { "type": "string", "maxLength": 400 },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "name", "category", "unit", "unitPrice", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Core multi-business order and Printing Press job ticket with automatic payment balance ledger.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessType": { "type": "string", "maxLength": 40 },
+        "orderCode": { "type": "string", "maxLength": 40 },
+        "jobTitle": { "type": "string", "maxLength": 160 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerAddress": { "type": "string", "maxLength": 300 },
+        "customFields": { "type": "object" },
+        "costBreakdown": { "type": "object" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "partial", "paid"] },
+        "workflowStage": { "type": "string", "maxLength": 60 },
+        "proofStatus": { "type": "string", "enum": ["pending", "approved", "revision_needed", "not_applicable"] },
+        "designFileUrl": { "type": "string", "maxLength": 500 },
+        "estimatedDeliveryDate": { "type": "string", "maxLength": 30 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "deleteRequested": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "orderCode", "jobTitle", "customerName", "totalAmount", "paidAmount", "dueAmount", "paymentStatus", "workflowStage", "createdBy", "createdAt", "updatedAt"]
+    },
+    "OrderLineItem": {
+      "title": "OrderLineItem",
+      "description": "Line item belonging to an order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "name", "quantity", "unitPrice", "subtotal", "createdAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Installment or full payment recorded against an order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "maxLength": 40 },
+        "businessId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["cash", "bkash", "nagad", "bank_transfer"] },
+        "transactionId": { "type": "string", "maxLength": 100 },
+        "receivedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receivedByName": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "businessId", "amount", "method", "receivedByUid", "receivedByName", "createdAt"]
+    },
+    "JobAssignment": {
+      "title": "JobAssignment",
+      "description": "Employee task assignment linked to a specific order workflow stage.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "maxLength": 40 },
+        "jobTitle": { "type": "string", "maxLength": 160 },
+        "assigneeUid": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "stage": { "type": "string", "maxLength": 60 },
+        "priority": { "type": "string", "enum": ["normal", "high", "urgent"] },
+        "dueDate": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["open", "in_progress", "completed"] },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "orderId", "orderCode", "jobTitle", "assigneeUid", "assigneeName", "stage", "priority", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Permanent, append-only immutable audit trail record capturing before/after values.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "entityType": { "type": "string", "enum": ["business", "order", "payment", "job_assignment", "user_profile", "role", "catalog_item"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityLabel": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "PAYMENT_ADDED", "STATUS_CHANGE", "DELETE_REQUEST"] },
+        "oldValues": { "type": "object" },
+        "newValues": { "type": "object" },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "userId", "userName", "entityType", "entityId", "action", "createdAt"]
+    },
+    "OrderCounter": {
+      "title": "OrderCounter",
+      "description": "Sequential counter document for generating unique order codes.",
+      "type": "object",
+      "properties": {
+        "nextSequence": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nextSequence", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/user_profiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User RBAC profiles readable by owner or admin."
+    },
+    "/user_profiles/{uid}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Split private PII subcollection for user email and phone."
+    },
+    "/businesses/{businessId}": {
+      "schema": { "$ref": "#/entities/Business" },
+      "description": "Config-driven business profiles."
+    },
+    "/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/RolePermission" },
+      "description": "Granular role permission configurations."
+    },
+    "/items/{itemId}": {
+      "schema": { "$ref": "#/entities/CatalogItem" },
+      "description": "Business catalog items."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Core orders and Printing Press job tickets."
+    },
+    "/orders/{orderId}/line_items/{lineItemId}": {
+      "schema": { "$ref": "#/entities/OrderLineItem" },
+      "description": "Order line items subcollection."
+    },
+    "/orders/{orderId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Installment payments subcollection."
+    },
+    "/job_assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/JobAssignment" },
+      "description": "Employee task and job assignments."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only audit trail."
+    },
+    "/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/OrderCounter" },
+      "description": "System sequence counter documents."
+    }
+  }
+}
